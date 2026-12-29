@@ -116,7 +116,9 @@ class Task {
             $params['competency_id'] = $competencyId;
         }
 
-        $sql .= ' ORDER BY terms.id ASC, t.name ASC, s.name ASC';
+        //$sql .= ' ORDER BY terms.id ASC, t.name ASC, s.name ASC';
+        $sql .= ' ORDER BY terms.id ASC, t.id ASC, s.name ASC';
+
 
         $stmt = $db->prepare($sql);
         $stmt->execute($params);
