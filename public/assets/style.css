@@ -678,10 +678,21 @@ button.app-btn {
   outline-offset: 3px;
 }
 
+.student-name-cell {
+  white-space: nowrap;
+}
+
 a.filter-student {
   display: inline-block;
   cursor: pointer !important;
   color: var(--mint-deep);
   text-decoration: underline;
-  text-underline-offset: 0.15em; 
+  text-underline-offset: 0.15em;
+}
+
+.student-error-rate {
+  margin-left: 0.45rem;
+  font-weight: 600;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }

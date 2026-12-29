@@ -101,6 +101,32 @@ $skillIdsInColumns = array_unique(array_map(function ($column) {
     return (int) $column['skill_id'];
 }, $columns));
 $showSkillInHeader = count($skillIdsInColumns) > 1;
+
+$showErrorRateAvg = false;
+$errorRateSkillId = 0;
+$errorRateAverages = [];
+if ($skillId > 0) {
+    $filteredSkill = Skill::find($user['id'], $skillId);
+    if ($filteredSkill && Note::isWritingErrorSkill($filteredSkill)) {
+        $showErrorRateAvg = true;
+        $errorRateSkillId = $skillId;
+    }
+} elseif (count($skillIdsInColumns) === 1) {
+    $onlySkillId = (int) reset($skillIdsInColumns);
+    $onlySkill = Skill::find($user['id'], $onlySkillId);
+    if ($onlySkill && Note::isWritingErrorSkill($onlySkill)) {
+        $showErrorRateAvg = true;
+        $errorRateSkillId = $onlySkillId;
+    }
+}
+if ($showErrorRateAvg) {
+    $errorRateAverages = Note::errorRateAveragesForGroupSkill(
+        $user['id'],
+        $groupId,
+        $errorRateSkillId,
+        $termId
+    );
+}
 ?>
     <div class="table-responsive">
         <table class="table table-hover align-middle app-table dashboard-grid">
@@ -124,7 +150,22 @@ $showSkillInHeader = count($skillIdsInColumns) > 1;
                 <?php foreach ($students as $student): ?>
                     <?php $sid = (int) $student['id']; ?>
                     <tr class="student-row" data-student-id="<?= $sid ?>">
-                        <td class="fw-semibold"><a class="filter-student" href="#" data-student-id="<?= $sid ?>"><?= htmlspecialchars($student['name']) ?></a></td>
+                        <td class="fw-semibold student-name-cell">
+                            <a class="filter-student" href="#" data-student-id="<?= $sid ?>"><?= htmlspecialchars($student['name']) ?></a>
+                            <?php if ($showErrorRateAvg): ?>
+                                <?php
+                                $errorAvg = $errorRateAverages[$sid] ?? null;
+                                $errorAvgLabel = $errorAvg === null
+                                    ? '—'
+                                    : number_format($errorAvg, 1, '.', '') . ' %';
+                                ?>
+                                <span
+                                    class="student-error-rate"
+                                    data-student-error-rate="<?= $sid ?>"
+                                    data-skill-id="<?= $errorRateSkillId ?>"
+                                ><?= htmlspecialchars($errorAvgLabel) ?></span>
+                            <?php endif; ?>
+                        </td>
                         <?php foreach ($columns as $column): ?>
                             <?php
                             $tid = (int) $column['task_id'];

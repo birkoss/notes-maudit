@@ -77,6 +77,9 @@ Note::save($studentId, $taskId, $skillId, $note, $wordCount, $errorCount);
 
 $effectiveTermId = $termId > 0 ? $termId : (int) $task['term_id'];
 $average = Note::averageForStudentSkill($studentId, $skillId, $effectiveTermId);
+$errorRateAverage = Note::isWritingErrorSkill($skill)
+    ? Note::errorRateAverageForStudentSkill($studentId, $skillId, $effectiveTermId)
+    : null;
 
 $rates = Note::successRatesByTask((int) $student['group_id'], [$taskId]);
 
@@ -88,6 +91,7 @@ echo json_encode([
     'rate' => $rates[$taskId] ?? null,
     'cleared' => $note === 'clear',
     'average' => $average,
+    'error_rate_average' => $errorRateAverage,
     'student_id' => $studentId,
     'task_id' => $taskId,
     'skill_id' => $skillId,

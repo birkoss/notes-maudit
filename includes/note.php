@@ -48,6 +48,88 @@ class Note {
     }
 
     /**
+     * Moyenne des taux de fautes (%) par tâche (chaque tâche a le même poids).
+     * Ignore les lignes sans word_count / error_count valides.
+     */
+    public static function errorRateAverageForStudentSkill($studentId, $skillId, $termId = 0) {
+        $db = DB::getConnection();
+
+        $sql = 'SELECT AVG((sn.error_count * 100.0) / sn.word_count) AS avg_rate
+                FROM student_notes sn
+                INNER JOIN tasks t ON t.id = sn.task_id
+                INNER JOIN task_skills ts ON ts.task_id = t.id AND ts.skill_id = sn.skill_id
+                WHERE sn.student_id = :student_id
+                  AND sn.skill_id = :skill_id
+                  AND sn.word_count > 0
+                  AND sn.error_count IS NOT NULL
+                  AND t.deleted_at IS NULL';
+
+        $params = [
+            'student_id' => $studentId,
+            'skill_id' => $skillId,
+        ];
+
+        if ($termId > 0) {
+            $sql .= ' AND t.term_id = :term_id';
+            $params['term_id'] = $termId;
+        }
+
+        $stmt = $db->prepare($sql);
+        $stmt->execute($params);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$row || $row['avg_rate'] === null) {
+            return null;
+        }
+        return round((float) $row['avg_rate'], 1);
+    }
+
+    /**
+     * Taux moyens de fautes (%) par élève pour une habileté.
+     * Retourne [student_id => float]
+     */
+    public static function errorRateAveragesForGroupSkill($userId, $groupId, $skillId, $termId = 0) {
+        $db = DB::getConnection();
+
+        $sql = 'SELECT sn.student_id,
+                       AVG((sn.error_count * 100.0) / sn.word_count) AS avg_rate
+                FROM student_notes sn
+                INNER JOIN students st ON st.id = sn.student_id
+                INNER JOIN tasks t ON t.id = sn.task_id
+                INNER JOIN task_skills ts ON ts.task_id = t.id AND ts.skill_id = sn.skill_id
+                WHERE st.user_id = :user_id
+                  AND st.group_id = :group_id
+                  AND st.deleted_at IS NULL
+                  AND t.user_id = :task_user_id
+                  AND t.deleted_at IS NULL
+                  AND sn.skill_id = :skill_id
+                  AND sn.word_count > 0
+                  AND sn.error_count IS NOT NULL';
+
+        $params = [
+            'user_id' => $userId,
+            'group_id' => $groupId,
+            'task_user_id' => $userId,
+            'skill_id' => $skillId,
+        ];
+
+        if ($termId > 0) {
+            $sql .= ' AND t.term_id = :term_id';
+            $params['term_id'] = $termId;
+        }
+
+        $sql .= ' GROUP BY sn.student_id';
+
+        $stmt = $db->prepare($sql);
+        $stmt->execute($params);
+
+        $result = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $result[(int) $row['student_id']] = round((float) $row['avg_rate'], 1);
+        }
+        return $result;
+    }
+
+    /**
      * @return array{0: ?int, 1: ?int}|false  [word_count, error_count] ou false si invalide
      */
     public static function parseWritingCounts($wordCount, $errorCount) {

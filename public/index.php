@@ -397,6 +397,17 @@ include(__DIR__ . '/../includes/header.php');
             return String(rate) + ' %';
         }
 
+        function displayErrorRateAverage(rate) {
+            if (rate === null || rate === undefined) {
+                return '—';
+            }
+            const value = Number(rate);
+            if (Number.isNaN(value)) {
+                return '—';
+            }
+            return value.toFixed(1) + ' %';
+        }
+
         function displayAverage(average) {
             if (average === null || average === undefined) {
                 return '—';
@@ -668,6 +679,15 @@ include(__DIR__ . '/../includes/header.php');
                     }
 
                     updateStudentMode(data.student_id);
+
+                    if (Object.prototype.hasOwnProperty.call(data, 'error_rate_average')) {
+                        const errorRateEl = contentEl.querySelector(
+                            '[data-student-error-rate="' + data.student_id + '"][data-skill-id="' + data.skill_id + '"]'
+                        );
+                        if (errorRateEl) {
+                            errorRateEl.textContent = displayErrorRateAverage(data.error_rate_average);
+                        }
+                    }
 
                     if (closeModal) {
                         getModal().hide();
