@@ -9,6 +9,8 @@ require_once(__DIR__ . '/../includes/task.php');
 require_once(__DIR__ . '/../includes/note.php');
 
 header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: no-store, no-cache, must-revalidate');
+header('Pragma: no-cache');
 
 $user = Auth::requireUser();
 
@@ -30,6 +32,17 @@ if ($note === false) {
     echo json_encode(['error' => 'Note invalide']);
     exit;
 }
+
+$counts = Note::parseWritingCounts(
+    $_POST['word_count'] ?? '',
+    $_POST['error_count'] ?? ''
+);
+if ($counts === false) {
+    http_response_code(400);
+    echo json_encode(['error' => 'Mots / fautes invalides']);
+    exit;
+}
+[$wordCount, $errorCount] = $counts;
 
 $student = Student::find($user['id'], $studentId);
 $skill = Skill::find($user['id'], $skillId);
@@ -55,7 +68,12 @@ if (!$ok) {
     exit;
 }
 
-Note::save($studentId, $taskId, $skillId, $note);
+if (!Note::isWritingErrorSkill($skill)) {
+    $wordCount = null;
+    $errorCount = null;
+}
+
+Note::save($studentId, $taskId, $skillId, $note, $wordCount, $errorCount);
 
 $effectiveTermId = $termId > 0 ? $termId : (int) $task['term_id'];
 $average = Note::averageForStudentSkill($studentId, $skillId, $effectiveTermId);
@@ -65,6 +83,8 @@ $rates = Note::successRatesByTask((int) $student['group_id'], [$taskId]);
 echo json_encode([
     'ok' => true,
     'note' => $note === 'clear' ? null : $note,
+    'word_count' => $note === 'clear' ? null : $wordCount,
+    'error_count' => $note === 'clear' ? null : $errorCount,
     'rate' => $rates[$taskId] ?? null,
     'cleared' => $note === 'clear',
     'average' => $average,

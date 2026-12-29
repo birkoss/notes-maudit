@@ -8,6 +8,8 @@ require_once(__DIR__ . '/../includes/skill.php');
 require_once(__DIR__ . '/../includes/note.php');
 
 header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: no-store, no-cache, must-revalidate');
+header('Pragma: no-cache');
 
 $user = Auth::requireUser();
 
@@ -32,6 +34,7 @@ if (!$student || !$skill) {
 
 $tasks = Note::detailsForStudentSkill($user['id'], $studentId, $skillId, $termId);
 $competencies = Skill::competencyNames($skillId);
+$isWriting = Note::isWritingErrorSkill($skill);
 $average = Note::averageForStudentSkill($studentId, $skillId, $termId);
 
 echo json_encode([
@@ -44,6 +47,8 @@ echo json_encode([
         'name' => $skill['name'],
         'competencies' => $competencies,
     ],
+    'is_writing' => $isWriting,
+    'writing_thresholds' => $isWriting ? Note::writingErrorThresholds() : null,
     'term_id' => $termId,
     'average' => $average,
     'scale' => Note::scaleOptions(),
@@ -55,6 +60,8 @@ echo json_encode([
             'has_note' => $hasNote,
             'note' => (!$hasNote || $row['note'] === null) ? null : (int) $row['note'],
             'is_ne' => $hasNote && $row['note'] === null,
+            'word_count' => $row['word_count'] === null ? null : (int) $row['word_count'],
+            'error_count' => $row['error_count'] === null ? null : (int) $row['error_count'],
         ];
     }, $tasks),
 ], JSON_UNESCAPED_UNICODE);

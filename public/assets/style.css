@@ -520,6 +520,11 @@ button.app-btn {
   background: rgba(255, 255, 255, 0.85);
 }
 
+.note-modal-list.is-writing .note-modal-row {
+  grid-template-columns: minmax(0, 1fr) minmax(14rem, 18rem);
+  align-items: start;
+}
+
 .note-modal-row.is-focused {
   border-color: var(--mint);
   box-shadow: 0 0 0 3px rgba(120, 194, 173, 0.25);
@@ -540,6 +545,36 @@ button.app-btn {
   color: var(--muted);
 }
 
+.note-modal-controls {
+  display: grid;
+  gap: 0.55rem;
+}
+
+.note-modal-writing {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.45rem;
+}
+
+.note-modal-writing-field {
+  display: grid;
+  gap: 0.2rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.note-modal-words,
+.note-modal-errors {
+  width: 100%;
+  min-height: 2.35rem;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 0.45rem;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+}
+
 .note-modal-select {
   width: 100%;
   min-height: 2.5rem;
@@ -552,7 +587,8 @@ button.app-btn {
 }
 
 @media (max-width: 700px) {
-  .note-modal-row {
+  .note-modal-row,
+  .note-modal-list.is-writing .note-modal-row {
     grid-template-columns: 1fr;
   }
 }

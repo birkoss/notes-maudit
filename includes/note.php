@@ -3,15 +3,75 @@
 require_once(__DIR__ . '/db.php');
 
 class Note {
+    /** Habileté qui affiche mots / fautes et calcule la note. */
+    const WRITING_ERROR_SKILL_NAME = "Pourcentage d'erreurs";
+
+    public static function isWritingErrorSkill($skill) {
+        if (!is_array($skill) || !isset($skill['name'])) {
+            return false;
+        }
+        return trim((string) $skill['name']) === self::WRITING_ERROR_SKILL_NAME;
+    }
+
     public static function scaleOptions() {
         return [
             '5' => '5 — De manière exemplaire',
             '4' => '4 — Bien',
             '3' => '3 — Maladroitement',
             '2' => '2 — De manière insuffisante',
-            '1' => '1 — Ne le fait pas / Plagiat',
+            '1' => '1 — Non acquis',
             'ne' => 'N/E',
         ];
+    }
+
+    /**
+     * Bornes exclusives du taux de fautes (%) → note.
+     * rate < borne → cette note ; au-delà de la dernière borne → 1.
+     * Ajuster ici pour recalibrer l’échelle.
+     */
+    public static function writingErrorThresholds() {
+        return [
+            5 => 1.9,
+            4 => 3.7,
+            3 => 5.1,
+            2 => 7.1,
+        ];
+    }
+
+    public static function noteFromWritingRate($rate) {
+        foreach (self::writingErrorThresholds() as $note => $upper) {
+            if ($rate < $upper) {
+                return (int) $note;
+            }
+        }
+        return 1;
+    }
+
+    /**
+     * @return array{0: ?int, 1: ?int}|false  [word_count, error_count] ou false si invalide
+     */
+    public static function parseWritingCounts($wordCount, $errorCount) {
+        $wordRaw = $wordCount === null ? '' : trim((string) $wordCount);
+        $errorRaw = $errorCount === null ? '' : trim((string) $errorCount);
+
+        if ($wordRaw === '' && $errorRaw === '') {
+            return [null, null];
+        }
+
+        if ($wordRaw === '' || $errorRaw === '') {
+            return false;
+        }
+        if (!ctype_digit($wordRaw) || !ctype_digit($errorRaw)) {
+            return false;
+        }
+
+        $words = (int) $wordRaw;
+        $errors = (int) $errorRaw;
+        if ($words < 1 || $errors < 0) {
+            return false;
+        }
+
+        return [$words, $errors];
     }
 
     public static function parseInput($value) {
@@ -31,7 +91,7 @@ class Note {
         return $note;
     }
 
-    public static function save($studentId, $taskId, $skillId, $note) {
+    public static function save($studentId, $taskId, $skillId, $note, $wordCount = null, $errorCount = null) {
         $db = DB::getConnection();
 
         if ($note === 'clear') {
@@ -48,14 +108,19 @@ class Note {
         }
 
         $stmt = $db->prepare(
-            'INSERT INTO student_notes (student_id, task_id, skill_id, note)
-             VALUES (:student_id, :task_id, :skill_id, :note)
-             ON DUPLICATE KEY UPDATE note = VALUES(note)'
+            'INSERT INTO student_notes (student_id, task_id, skill_id, word_count, error_count, note)
+             VALUES (:student_id, :task_id, :skill_id, :word_count, :error_count, :note)
+             ON DUPLICATE KEY UPDATE
+                note = VALUES(note),
+                word_count = VALUES(word_count),
+                error_count = VALUES(error_count)'
         );
         $stmt->execute([
             'student_id' => $studentId,
             'task_id' => $taskId,
             'skill_id' => $skillId,
+            'word_count' => $wordCount,
+            'error_count' => $errorCount,
             'note' => $note,
         ]);
         return true;
@@ -213,6 +278,8 @@ class Note {
             'SELECT t.id AS task_id,
                     t.name AS task_name,
                     sn.note,
+                    sn.word_count,
+                    sn.error_count,
                     (sn.student_id IS NOT NULL) AS has_note
              FROM tasks t
              INNER JOIN task_skills ts ON ts.task_id = t.id

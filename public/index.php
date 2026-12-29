@@ -108,6 +108,7 @@ include(__DIR__ . '/../includes/header.php');
         const modalBody = document.getElementById('noteModalBody');
         let modal = null;
         let loadTimer = null;
+        let writingSaveTimer = null;
         let activeCell = null;
 
         let selectedStudentId = null;
@@ -235,8 +236,10 @@ include(__DIR__ . '/../includes/header.php');
             contentEl.classList.add('is-loading');
             contentEl.innerHTML = '<p class="app-page-lead">Chargement…</p>';
 
+            params.set('_', String(Date.now()));
             fetch('/dashboard-content.php?' + params.toString(), {
                 headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                cache: 'no-store',
             })
                 .then(function (response) {
                     if (!response.ok) {
@@ -296,6 +299,95 @@ include(__DIR__ . '/../includes/header.php');
                 return 'ne';
             }
             return String(task.note);
+        }
+
+        function noteFromWritingRate(rate, thresholds) {
+            const entries = Object.keys(thresholds)
+                .map(function (key) {
+                    return { note: parseInt(key, 10), upper: Number(thresholds[key]) };
+                })
+                .sort(function (a, b) {
+                    return a.upper - b.upper;
+                });
+            for (let i = 0; i < entries.length; i++) {
+                if (rate < entries[i].upper) {
+                    return entries[i].note;
+                }
+            }
+            return 1;
+        }
+
+        function parseWritingInputs(row) {
+            const wordsInput = row.querySelector('.note-modal-words');
+            const errorsInput = row.querySelector('.note-modal-errors');
+            if (!wordsInput || !errorsInput) {
+                return { ok: true, words: '', errors: '' };
+            }
+            const words = String(wordsInput.value || '').trim();
+            const errors = String(errorsInput.value || '').trim();
+            if (words === '' && errors === '') {
+                return { ok: true, words: '', errors: '' };
+            }
+            if (words === '' || errors === '') {
+                return { ok: false };
+            }
+            if (!/^\d+$/.test(words) || !/^\d+$/.test(errors)) {
+                return { ok: false };
+            }
+            const wordCount = parseInt(words, 10);
+            const errorCount = parseInt(errors, 10);
+            if (wordCount < 1 || errorCount < 0) {
+                return { ok: false };
+            }
+            return { ok: true, words: words, errors: errors, wordCount: wordCount, errorCount: errorCount };
+        }
+
+        function getWritingThresholds() {
+            if (modalBody.dataset.isWriting !== '1') {
+                return null;
+            }
+            try {
+                return JSON.parse(modalBody.dataset.writingThresholds || 'null');
+            } catch (e) {
+                return null;
+            }
+        }
+
+        function applyWritingNoteFromInputs(row, thresholds) {
+            const parsed = parseWritingInputs(row);
+            if (!parsed.ok || parsed.wordCount === undefined) {
+                return false;
+            }
+            const rate = (parsed.errorCount / parsed.wordCount) * 100;
+            const note = noteFromWritingRate(rate, thresholds);
+            const selectEl = row.querySelector('.note-modal-select');
+            if (!selectEl) {
+                return false;
+            }
+            const nextValue = String(note);
+            if (selectEl.value !== nextValue) {
+                selectEl.value = nextValue;
+            }
+            return true;
+        }
+
+        function scheduleWritingSave(row) {
+            if (writingSaveTimer) {
+                clearTimeout(writingSaveTimer);
+                writingSaveTimer = null;
+            }
+            const thresholds = getWritingThresholds();
+            if (!thresholds || !applyWritingNoteFromInputs(row, thresholds)) {
+                return;
+            }
+            const selectEl = row.querySelector('.note-modal-select');
+            if (!selectEl || !selectEl.value) {
+                return;
+            }
+            writingSaveTimer = setTimeout(function () {
+                writingSaveTimer = null;
+                saveNote(selectEl, { close: false });
+            }, 500);
         }
 
         function displayRate(rate) {
@@ -389,6 +481,11 @@ include(__DIR__ . '/../includes/header.php');
             const termId = cell.dataset.termId;
             const focusTaskId = cell.dataset.taskId || '';
 
+            if (writingSaveTimer) {
+                clearTimeout(writingSaveTimer);
+                writingSaveTimer = null;
+            }
+
             modalTitle.textContent = 'Notation';
             modalMeta.textContent = '';
             modalBody.innerHTML = '<p class="app-page-lead mb-0">Chargement…</p>';
@@ -400,8 +497,10 @@ include(__DIR__ . '/../includes/header.php');
                 term_id: termId,
             });
 
+            params.set('_', String(Date.now()));
             fetch('/note-modal.php?' + params.toString(), {
                 headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                cache: 'no-store',
             })
                 .then(function (response) {
                     if (!response.ok) {
@@ -421,7 +520,16 @@ include(__DIR__ . '/../includes/header.php');
                         return;
                     }
 
-                    let html = '<div class="note-modal-list">';
+                    const isWriting = !!data.is_writing;
+                    const writingThresholds = data.writing_thresholds || null;
+                    modalBody.dataset.isWriting = isWriting ? '1' : '0';
+                    if (writingThresholds) {
+                        modalBody.dataset.writingThresholds = JSON.stringify(writingThresholds);
+                    } else {
+                        delete modalBody.dataset.writingThresholds;
+                    }
+
+                    let html = '<div class="note-modal-list' + (isWriting ? ' is-writing' : '') + '">';
                     data.tasks.forEach(function (task) {
                         html += '<div class="note-modal-row' + (focusTaskId && String(task.task_id) === focusTaskId ? ' is-focused' : '') + '">';
                         html += '<div class="note-modal-task">';
@@ -431,16 +539,51 @@ include(__DIR__ . '/../includes/header.php');
                             html += ' <span class="note-modal-competencies">(' + escapeHtml(competencies) + ')</span>';
                         }
                         html += '</div></div>';
+                        html += '<div class="note-modal-controls">';
+                        if (isWriting) {
+                            html += '<div class="note-modal-writing">';
+                            html += '<label class="note-modal-writing-field">Mots';
+                            html += '<input type="number" class="note-modal-words" min="1" step="1" inputmode="numeric" value="">';
+                            html += '</label>';
+                            html += '<label class="note-modal-writing-field">Fautes';
+                            html += '<input type="number" class="note-modal-errors" min="0" step="1" inputmode="numeric" value="">';
+                            html += '</label>';
+                            html += '</div>';
+                        }
                         html += '<select class="note-modal-select" data-task-id="' + task.task_id + '" data-student-id="' + data.student.id + '" data-skill-id="' + data.skill.id + '" data-term-id="' + data.term_id + '">';
                         html += '<option value="">Choisir…</option>';
                         Object.keys(data.scale).forEach(function (key) {
                             const selected = selectedValue(task) === key ? ' selected' : '';
                             html += '<option value="' + key + '"' + selected + '>' + escapeHtml(data.scale[key]) + '</option>';
                         });
-                        html += '</select></div>';
+                        html += '</select></div></div>';
                     });
                     html += '</div>';
                     modalBody.innerHTML = html;
+
+                    if (isWriting) {
+                        data.tasks.forEach(function (task) {
+                            const selectEl = modalBody.querySelector(
+                                '.note-modal-select[data-task-id="' + task.task_id + '"]'
+                            );
+                            if (!selectEl) {
+                                return;
+                            }
+                            const row = selectEl.closest('.note-modal-row');
+                            const wordsInput = row.querySelector('.note-modal-words');
+                            const errorsInput = row.querySelector('.note-modal-errors');
+                            if (wordsInput) {
+                                wordsInput.value = task.word_count === null || task.word_count === undefined
+                                    ? ''
+                                    : String(task.word_count);
+                            }
+                            if (errorsInput) {
+                                errorsInput.value = task.error_count === null || task.error_count === undefined
+                                    ? ''
+                                    : String(task.error_count);
+                            }
+                        });
+                    }
                 })
                 .catch(function () {
                     modalBody.innerHTML = '<p class="app-page-lead mb-0">Impossible de charger la notation.</p>';
@@ -453,16 +596,34 @@ include(__DIR__ . '/../includes/header.php');
             return div.innerHTML;
         }
 
-        function saveNote(selectEl) {
+        function saveNote(selectEl, options) {
+            const opts = options || {};
+            const closeModal = opts.close !== false;
+            const row = selectEl.closest('.note-modal-row');
+            const parsed = row ? parseWritingInputs(row) : { ok: true, words: '', errors: '' };
+            if (!parsed.ok) {
+                alert('Indiquez un nombre de mots (≥ 1) et de fautes (≥ 0), ou laissez les deux vides.');
+                return;
+            }
+
             const body = new URLSearchParams({
                 student_id: selectEl.dataset.studentId,
                 task_id: selectEl.dataset.taskId,
                 skill_id: selectEl.dataset.skillId,
                 term_id: selectEl.dataset.termId,
                 note: selectEl.value,
+                word_count: parsed.words,
+                error_count: parsed.errors,
             });
 
-            selectEl.disabled = true;
+            if (closeModal) {
+                selectEl.disabled = true;
+                if (row) {
+                    row.querySelectorAll('.note-modal-words, .note-modal-errors').forEach(function (input) {
+                        input.disabled = true;
+                    });
+                }
+            }
 
             fetch('/note-save.php', {
                 method: 'POST',
@@ -508,13 +669,22 @@ include(__DIR__ . '/../includes/header.php');
 
                     updateStudentMode(data.student_id);
 
-                    getModal().hide();
+                    if (closeModal) {
+                        getModal().hide();
+                    }
                 })
                 .catch(function () {
                     alert('Impossible d’enregistrer la note.');
                 })
                 .finally(function () {
-                    selectEl.disabled = false;
+                    if (closeModal) {
+                        selectEl.disabled = false;
+                        if (row) {
+                            row.querySelectorAll('.note-modal-words, .note-modal-errors').forEach(function (input) {
+                                input.disabled = false;
+                            });
+                        }
+                    }
                 });
         }
 
@@ -563,7 +733,19 @@ include(__DIR__ . '/../includes/header.php');
             if (!selectEl) {
                 return;
             }
-            saveNote(selectEl);
+            if (writingSaveTimer) {
+                clearTimeout(writingSaveTimer);
+                writingSaveTimer = null;
+            }
+            saveNote(selectEl, { close: true });
+        });
+
+        modalBody.addEventListener('input', function (event) {
+            const writingInput = event.target.closest('.note-modal-words, .note-modal-errors');
+            if (!writingInput) {
+                return;
+            }
+            scheduleWritingSave(writingInput.closest('.note-modal-row'));
         });
 
         if (applyFiltersFromUrl()) {
